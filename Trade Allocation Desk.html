@@ -1,0 +1,683 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Trade Allocation Desk</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a dealing-desk tool used every morning before market
+   IDEA a precision instrument: readout strip on top, order tape on the left, allocation printout on the right
+   PICTURE the live trade allocation table, recomputed with every order and setting
+   COLOUR aluminium ground, black ink, orange pointer for flags and the main action; green/red only for buy/sell and status
+   TYPE Geist 500 display + Geist text, Geist Mono for figures
+   LAYOUT laptop: readout band, then orders (5/12) beside results (7/12); phone: readout, orders, results stacked */
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--panel:light-dark(#f7f7f8,#1d1f22);--ink:light-dark(#0d0d0e,#ececee);--mute:light-dark(#55585e,#a3a6ad);--line:light-dark(#c9cbd0,#33363b);--acc:#ff4f00;--ok:light-dark(#0f7a3d,#4fd18b);--bad:light-dark(#c1121f,#ff6b72);--warn:light-dark(#9a5200,#ffb44c);--chip:light-dark(#e1e2e6,#2a2d31);--field:light-dark(#ffffff,#141517)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Geist,system-ui,sans-serif;overflow-x:clip;margin:0}
+.band{padding-block:clamp(16px,2.6vw,32px);padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1380px;margin:0 auto}
+h1{font-size:clamp(30px,4vw,44px);line-height:1.05;letter-spacing:-.02em;font-weight:500;margin:0}
+h2{font-size:18px;font-weight:600;margin:0;letter-spacing:-.01em}
+.sub{color:var(--mute);margin:6px 0 0;max-width:64ch}
+.top{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px;align-items:end}
+.load{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.btn{font:inherit;font-weight:500;border:1px solid var(--ink);background:transparent;color:var(--ink);border-radius:6px;padding:8px 14px;min-height:40px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.btn:hover{background:var(--chip)}
+.btn.main{background:var(--acc);border-color:var(--acc);color:#fff}
+.btn.main:hover{background:#e04500}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn.sm{padding:4px 10px;min-height:30px;font-size:13px}
+.btn.ghost{border-color:var(--line)}
+.drop{border:1.5px dashed var(--line);border-radius:8px;padding:9px 14px;color:var(--mute);font-size:13px}
+.drop.on{border-color:var(--acc);color:var(--ink)}
+.readout{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));margin-top:18px;border-top:2px solid var(--ink);border-bottom:1px solid var(--line)}
+.readout div{padding:10px 14px 10px 0}
+.readout b{display:block;font:500 clamp(16px,2vw,20px)/1.25 'Geist Mono',monospace;letter-spacing:-.02em}
+.readout span{font-size:13px;color:var(--mute)}
+.grid{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:20px;align-items:start}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px}
+.col>.panel+.panel{margin-top:16px}
+.hint{font-size:13px;color:var(--mute);margin:4px 0 10px}
+textarea,input{font:inherit;font-size:16px;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:6px;padding:8px 10px;width:100%}
+textarea{min-height:120px;resize:vertical;font-family:'Geist Mono',monospace;font-size:14px;line-height:1.6}
+input:focus,textarea:focus{outline:2px solid var(--acc);outline-offset:-1px}
+label{font-size:13px;color:var(--mute);display:block}
+label>input{margin-top:3px}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:10px;margin-bottom:10px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;margin-top:3px}
+.seg button{font:inherit;font-size:14px;border:0;background:var(--field);color:var(--ink);padding:7px 12px;cursor:pointer;min-height:36px}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.msg{font-size:13px;margin:8px 0 0;white-space:pre-line}
+.msg.err{color:var(--bad)}
+.msg.ok{color:var(--ok)}
+.errs{list-style:none;margin:8px 0 0;padding:0;font-size:13px}
+.errs li{padding:6px 8px;border-left:3px solid var(--bad);background:color-mix(in srgb,var(--bad) 8%,transparent);margin-bottom:4px}
+.errs code{font-family:'Geist Mono',monospace;color:var(--ink)}
+.ex{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.ex button{font:13px 'Geist Mono',monospace;border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:999px;padding:4px 10px;cursor:pointer;text-align:left}
+.ex button:hover{border-color:var(--acc)}
+.orders{list-style:none;margin:0;padding:0}
+.ord{border-top:1px solid var(--line);padding:12px 0}
+.ord-h{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:start}
+.side{font:600 12px/1 'Geist Mono',monospace;padding:5px 7px;border-radius:4px;color:#fff}
+.side.Buy{background:var(--ok)}
+.side.Sell{background:var(--bad)}
+.o-name{font-weight:600}
+.o-s{font-size:13px;color:var(--mute)}
+.o-r{font:13px 'Geist Mono',monospace;margin-top:2px}
+.o-f{font-size:12.5px;color:var(--warn);margin-top:2px}
+.o-f.bad{color:var(--bad)}
+.o-fields{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1.1fr) minmax(0,.8fr);gap:8px;margin-top:8px}
+.o-fields input{font-size:14px;padding:5px 8px}
+.o-fields label{font-size:12px}
+.o-btns{display:flex;gap:2px}
+.ic{border:0;background:transparent;color:var(--mute);font-size:15px;line-height:1;cursor:pointer;padding:6px 7px;border-radius:4px;min-width:30px;min-height:30px}
+.ic:hover{background:var(--chip);color:var(--ink)}
+.ic:disabled{opacity:.25;cursor:default}
+.empty{color:var(--mute);font-size:14px;padding:12px 0}
+.verdict{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.verdict b{font-size:22px;font-weight:600;letter-spacing:-.01em}
+.verdict .v-ok{color:var(--ok)}
+.verdict .v-chk{color:var(--acc)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(6.4em,1fr));gap:10px;margin:12px 0 14px}
+.tiles div{border-left:3px solid var(--line);padding:2px 0 2px 10px}
+.tiles div.hot{border-color:var(--acc)}
+.tiles b{display:block;font:500 18px/1.25 'Geist Mono',monospace;white-space:nowrap}
+.tiles span{font-size:13px;color:var(--mute)}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.chips button{font:inherit;font-size:13px;border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:999px;padding:3px 10px;cursor:pointer}
+.chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.scroll{overflow-x:auto;border:1px solid var(--line);border-radius:8px;max-height:600px;overflow-y:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th{position:sticky;top:0;background:var(--panel);text-align:left;font-weight:500;color:var(--mute);font-size:12.5px;padding:8px;border-bottom:1px solid var(--line);white-space:nowrap;z-index:1}
+td{padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+td.n,th.n{text-align:right;font-family:'Geist Mono',monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr:last-child td{border-bottom:0}
+.cl{min-width:8.5em}
+#t-trades td:nth-child(2){min-width:8.5em}
+#t-trades td:last-child{min-width:5.5em}
+input[readonly]{background:transparent;border-style:dashed;color:var(--mute)}
+.sd{font-weight:600}
+.sd.Buy{color:var(--ok)}
+.sd.Sell{color:var(--bad)}
+.st{white-space:nowrap}
+.note{font-size:12.5px;color:var(--mute)}
+.note.w{color:var(--warn)}
+.note.b{color:var(--bad)}
+.mono{font-family:'Geist Mono',monospace}
+details{margin-top:14px}
+summary{cursor:pointer;font-weight:500;padding:4px 0}
+.tsv{width:100%;min-height:120px;margin-top:8px}
+@media(max-width:1000px){.grid{grid-template-columns:minmax(0,1fr)}.top{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 5px}.panel{padding:14px}.o-fields{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.o-fields label:first-child{grid-column:1/-1}}
+</style>
+
+<header class="band" style="padding-bottom:6px">
+  <div class="wrap">
+    <div class="top">
+      <div>
+        <h1>Trade allocation desk</h1>
+        <p class="sub">Load the day's Portfolio Appraisal Statement, type the calls, download the trade file. Buy any stock, held or new. Sell only what a client holds, never more than the quantity. Buys never spend more than the cash. Files are read in your browser and never uploaded.</p>
+      </div>
+      <div class="load">
+        <label class="btn main" for="file" style="color:#fff">Load appraisal file</label>
+        <input id="file" type="file" accept=".xlsx,.xls,.csv" hidden>
+        <div class="drop" id="drop">or drop the .xlsx here</div>
+      </div>
+    </div>
+    <div class="readout" id="readout">
+      <div><b>—</b><span>Holding date</span></div>
+      <div><b>—</b><span>Clients</span></div>
+      <div><b>—</b><span>Total NAV</span></div>
+      <div><b>—</b><span>Total cash</span></div>
+      <div><b>—</b><span>File</span></div>
+    </div>
+    <p class="msg" id="loadmsg"></p>
+  </div>
+</header>
+
+<main class="band" style="padding-top:10px">
+  <div class="wrap grid">
+    <div class="col">
+      <section class="panel">
+        <h2>Type the calls</h2>
+        <p class="hint">One order per line: buy or sell, the stock, how much, which clients, and the rate. Ctrl+Enter adds them.</p>
+        <textarea id="cmd" spellcheck="false" placeholder="buy axis bank 2.5% of nav white @ 1180"></textarea>
+        <div class="acts" style="margin:10px 0 0"><button class="btn main" id="addcmd" disabled>Add orders</button><button class="btn ghost" id="clearcmd">Clear box</button></div>
+        <ul class="errs" id="cmderrs"></ul>
+        <p class="msg" id="cmdmsg"></p>
+        <details>
+          <summary>What you can type</summary>
+          <p class="hint" style="margin-top:6px">Tap an example to put it in the box, then change the stock, numbers and clients.</p>
+          <div class="ex" id="examples"></div>
+          <p class="hint" style="margin-top:10px">Clients: <b>white</b>, <b>wsavf</b>, <b>both</b>, codes like <b>white00012, white00018</b>, or names like <b>kiran patni</b>. If the clients are unclear the line is not added. Add <b>except white00001</b> to leave someone out. Size: <b>2.5% of nav</b>, <b>500 qty</b>, <b>rs 5 lakh</b>, <b>to 3%</b> (target weight), <b>50%</b> or <b>all</b> (sells, of quantity held), <b>keep 50000</b> or <b>keep 2.5%</b> (buy with remaining cash). Rate: <b>@ 610</b>, <b>at 610</b> or <b>rate 610</b>; for held stocks you can leave it out to use the file's closing price. For a stock nobody holds yet, the name, its ISIN and the rate are required, e.g. <b>buy premier explosives INE863B01029 1 qty white00001 @ 610</b>. SME stocks: add <b>lot 1200</b> so quantities come in whole lots. Everything is worked out from your file only.</p>
+        </details>
+      </section>
+
+      <section class="panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h2 id="o-title">Orders</h2><button class="btn sm ghost" id="clearq">Clear all</button></div>
+        <p class="hint">Run order: every sell first, then buys top to bottom, then "keep cash" buys last. Change name, ISIN or rate right on the order.</p>
+        <ul class="orders" id="orders"></ul>
+      </section>
+
+      <section class="panel">
+        <h2>Rules for every order</h2>
+        <div class="row" style="margin-top:10px">
+          <label>Trade date (DDMMYYYY)<input id="s-date" inputmode="numeric" maxlength="8"></label>
+          <label>Round quantity down to lots of<input id="s-lot" inputmode="numeric" value="1"></label>
+        </div>
+        <div class="row">
+          <label>Never let cash fall below ₹<input id="s-floor" inputmode="decimal" value="0"></label>
+          <label>or below % of NAV<input id="s-floorpct" inputmode="decimal" value="0"></label>
+        </div>
+        <div class="row">
+          <div><label>When a buy needs more cash than the client has</label><div class="seg" id="s-short"><button type="button" data-v="reduce" aria-pressed="true">Buy what cash allows</button><button type="button" data-v="skip" aria-pressed="false">Skip that client</button></div></div>
+        </div>
+        <div class="row" style="margin-bottom:0">
+          <div><label>Can today's sell money pay for today's buys?</label><div class="seg" id="s-proceeds"><button type="button" data-v="no" aria-pressed="true">No, cash only</button><button type="button" data-v="yes" aria-pressed="false">Yes</button></div></div>
+        </div>
+      </section>
+    </div>
+
+    <section class="panel" id="results">
+      <div class="verdict"><b id="r-title">Trade allocation</b><span class="hint" id="r-hint" style="margin:0">Load a file and add orders.</span></div>
+      <div class="tiles" id="tiles"></div>
+      <div class="acts">
+        <button class="btn main" id="dl" disabled>Download trade file (.xlsx)</button>
+        <button class="btn" id="copy" disabled>Copy table</button>
+        <button class="btn ghost" id="dlrep" disabled>Check report (.xlsx)</button>
+      </div>
+      <p class="msg" id="dlmsg"></p>
+      <textarea class="tsv mono" id="tsv" hidden readonly></textarea>
+      <div class="chips" id="chips"></div>
+      <div class="scroll"><table id="t-trades"><thead><tr><th>Client</th><th>Order</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">Amount</th><th class="n">Cash left</th><th>Check</th></tr></thead><tbody></tbody></table></div>
+      <details id="d-skip"><summary id="s-skip">Not executed</summary>
+        <div class="scroll" style="margin-top:8px"><table id="t-skip"><thead><tr><th>Client</th><th>Order</th><th>Reason</th></tr></thead><tbody></tbody></table></div>
+      </details>
+      <details><summary>Cash by client after these trades</summary>
+        <div class="scroll" style="margin-top:8px"><table id="t-cash"><thead><tr><th>Client</th><th class="n">NAV</th><th class="n">Cash before</th><th class="n">Buys</th><th class="n">Sells</th><th class="n">Cash after</th><th class="n">% NAV</th></tr></thead><tbody></tbody></table></div>
+      </details>
+    </section>
+  </div>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const inr=(n,d=0)=>Number(n).toLocaleString('en-IN',{minimumFractionDigits:d,maximumFractionDigits:d});
+const rs=n=>'₹'+inr(n,Number.isInteger(+n)?0:2);
+const cr=n=>'₹'+(n/1e7).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})+' Cr';
+const num=v=>{if(v==null||v==='')return NaN;if(typeof v==='number')return v;const s=String(v).replace(/[,₹\s]/g,'');return s===''||s==='-'?NaN:Number(s)};
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v);return true}catch(e){return false}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
+const ISIN_RE=/\bin[a-z0-9]{9}[0-9]\b/;
+const validIsin=s=>/^IN[A-Z0-9]{9}[0-9]$/.test(s);
+
+let book=null,orders=[],lastRun=null,seq=1,filter='all';
+const settings={short:'reduce',proceeds:false};
+
+/* ================= holdings file ================= */
+const NEED=['SYMBOLNAME','QUANTITY','MARKET VALUE','TOTAL PORTFOLIO VALUE'];
+function readSheets(buf){const wb=XLSX.read(buf,{type:'array'});return wb.SheetNames.map(n=>({name:n,rows:XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:null})}))}
+function parseBook(buf,fileName){
+  for(const sh of readSheets(buf)){
+    for(let i=0;i<Math.min(sh.rows.length,20);i++){
+      const h=(sh.rows[i]||[]).map(x=>String(x??'').trim().toUpperCase());
+      if(NEED.every(k=>h.includes(k))&&(h.includes('CLIENT CODE')||h.includes('NAME'))) return buildBook(sh.rows.slice(i+1),h,fileName);
+    }
+  }
+  throw new Error('This is not a holdings file: no sheet has the columns NAME / CLIENT CODE, SYMBOLNAME, QUANTITY, MARKET VALUE and TOTAL PORTFOLIO VALUE.');
+}
+function buildBook(rows,h,fileName){
+  const c=k=>h.indexOf(k);
+  const ix={code:c('CLIENT CODE'),name:c('NAME'),sym:c('SYMBOLNAME'),symc:c('SYMBOLCODE'),isin:c('ISIN'),qty:c('QUANTITY'),px:c('UNIT PRICE'),mv:c('MARKET VALUE'),nav:c('TOTAL PORTFOLIO VALUE'),date:c('HOLDING DATE')};
+  const clients=new Map(),order=[],scrips=new Map();let date='';
+  for(const r of rows){
+    if(!r||r.every(v=>v==null||v==='')) continue;
+    const full=String(r[ix.name]??'').trim();
+    let code=ix.code>=0?String(r[ix.code]??'').trim():'';
+    if(!code&&full.includes(' - ')) code=full.split(' - ').pop().trim();
+    if(!code) continue;
+    code=code.toUpperCase();
+    if(!date&&ix.date>=0&&r[ix.date]!=null){const d=r[ix.date];if(typeof d==='number'){const p=XLSX.SSF.parse_date_code(d);date=String(p.d).padStart(2,'0')+'/'+String(p.m).padStart(2,'0')+'/'+p.y}else date=String(d)}
+    let cl=clients.get(code);
+    if(!cl){cl={code,name:full.includes(' - ')?full.split(' - ').slice(0,-1).join(' - ').trim():full,strategy:(code.match(/^[A-Z]+/)||[code])[0],nav:NaN,cash:0,hasCash:false,hold:new Map()};clients.set(code,cl);order.push(code)}
+    const nav=num(r[ix.nav]);if(!isNaN(nav))cl.nav=nav;
+    const sym=String(r[ix.sym]??'').trim(),symc=ix.symc>=0?String(r[ix.symc]??'').trim():'';
+    const mv=num(r[ix.mv]);
+    if(sym.toUpperCase()==='CASH'||symc.toUpperCase()==='CASH'){cl.cash+=isNaN(mv)?0:mv;cl.hasCash=true;continue}
+    const isin=ix.isin>=0?String(r[ix.isin]??'').trim().toUpperCase():'';
+    const key=isin||'SYM:'+sym.toUpperCase();
+    const qty=num(r[ix.qty]),px=ix.px>=0?num(r[ix.px]):NaN;
+    cl.hold.set(key,(cl.hold.get(key)||0)+(isNaN(qty)?0:qty));
+    if(!scrips.has(key)) scrips.set(key,{key,name:sym,isin,symbol:symc,price:NaN,ix:nameIndex(sym,symc)});
+    if(!isNaN(px)&&px>0) scrips.get(key).price=px;
+  }
+  const strategies=[...new Set(order.map(k=>clients.get(k).strategy))];
+  // client names people type: full name, and first + last word for 3+ word names
+  const pats=new Map();
+  const addPat=(p,code)=>{if(p.split(' ').length<2)return;if(!pats.has(p))pats.set(p,new Set());pats.get(p).add(code)};
+  for(const k of order){const w=words(clients.get(k).name);addPat(w.join(' '),k);if(w.length>=3)addPat(w[0]+' '+w[w.length-1],k)}
+  const namePats=[...pats.entries()].map(([p,set])=>({p,re:new RegExp('(^|[\\s,])'+p.replace(/[.*+?^${}()|[\]\\&]/g,'\\$&')+'(?=$|[\\s,])'),codes:[...set]})).sort((a,b)=>b.p.length-a.p.length);
+  return {date,fileName,clients,order,scrips,strategies,namePats};
+}
+
+/* ================= name matching ================= */
+const FILLER=new Set(['ltd','limited','the','of','and','&','co','company','corporation','corp','inc','plc']);
+function words(s){return String(s).toLowerCase().replace(/[^a-z0-9& ]/g,' ').split(/\s+/).filter(Boolean)}
+function nameIndex(name,symbol){
+  const nw=words(name),core=nw.filter(w=>!FILLER.has(w));
+  return {nw,core,sym:String(symbol||'').toLowerCase().replace(/[^a-z0-9]/g,''),acr:[core.map(w=>w[0]).join(''),nw.filter(w=>!['of','and','&','the'].includes(w)).map(w=>w[0]).join('')].filter(a=>a.length>=2)};
+}
+function hit(t,ix){
+  if(t===ix.sym||ix.acr.includes(t)) return 3;
+  if(ix.nw.some(w=>w===t)) return 2;
+  if(ix.nw.some(w=>w.startsWith(t)&&t.length>=2)) return 1;
+  if(t.length>=5&&ix.nw.some(w=>w.length>=4&&t.startsWith(w)&&t.length-w.length<=2)) return 1;
+  if(t.length>=4&&ix.sym.startsWith(t)) return 1;
+  return 0;
+}
+function pick(tokens,list){
+  if(!tokens.length) return {none:true};
+  const m=[];
+  for(const it of list){let s=0,ok=true;for(const t of tokens){const h=hit(t,it.ix);if(!h){ok=false;break}s+=h}if(ok)m.push({it,s})}
+  if(!m.length) return {none:true};
+  if(m.length===1) return {item:m[0].it};
+  if(tokens.length===1){const sy=m.filter(x=>x.it.ix.sym===tokens[0]);if(sy.length===1)return {item:sy[0].it}}
+  const ex=m.filter(x=>x.it.ix.core.length===tokens.length&&tokens.every(t=>x.it.ix.core.includes(t)));if(ex.length===1) return {item:ex[0].it};
+  const best=m.slice().sort((a,b)=>a.it.ix.core.length-b.it.ix.core.length||b.s-a.s)[0];
+  if(m.every(x=>best.it.ix.core.every(w=>x.it.ix.core.includes(w)))) return {item:best.it,also:m.filter(x=>x!==best).map(x=>x.it.name)};
+  return {ambiguous:m.sort((a,b)=>b.s-a.s).slice(0,4).map(x=>x.it)};
+}
+function lev(a,b){if(Math.abs(a.length-b.length)>2)return 9;const d=Array.from({length:a.length+1},(_,i)=>[i]);for(let j=1;j<=b.length;j++)d[0][j]=j;for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));return d[a.length][b.length]}
+function nearest(tokens,list){
+  let best=null,bs=0;
+  for(const it of list){let s=0;for(const t of tokens){if(hit(t,it.ix)){s+=1;continue}if(t.length>=4&&it.ix.nw.some(w=>lev(t,w.slice(0,t.length+1))<=2||lev(t,w)<=2))s+=.8}const sc=s/tokens.length;if(sc>bs){bs=sc;best=it}}
+  return bs>=.75?best:null;
+}
+
+/* ================= command parser ================= */
+const CMD=new Set('lot lots size buy sell purchase add exit trim reduce in for of the all clients client accounts account a an and to qty quantity shares share units nos nav portfolio aum at rate price cmp market keep cash remaining balance available with from into on every each entire full complete whole stock stocks scrip company percent worth amount rs inr upto up top target weight lakh lakhs lac lacs crore cr k l only holding holdings position existing new please also same isin etc accounts names name'.split(' '));
+const ALIAS={wasvf:'WSAVF',wsvaf:'WSAVF',wsavf:'WSAVF',wsav:'WSAVF',abhivriddhi:'WSAVF',valueedge:'WHITE',white:'WHITE',whitestone:'WHITE'};
+const mult=u=>({k:1e3,l:1e5,lakh:1e5,lakhs:1e5,lac:1e5,lacs:1e5,cr:1e7,crore:1e7}[u]||1);
+const codesIn=s=>(String(s||'').toUpperCase().match(/\b[A-Z]{3,}\d{3,}\b/g)||[]);
+function parseLine(line){
+  const raw=line.trim();
+  let t=' '+raw.toLowerCase().replace(/(\d),(?=\d)/g,'$1').replace(/₹/g,' rs ').replace(/\bper\s*cent\b|\bpercent\b|\bpct\b/g,'%').replace(/\s+/g,' ')+' ';
+  const sideM=t.match(/\b(buy|purchase|add|sell|exit|trim|reduce)\b/);
+  if(!sideM) return {err:'Start with buy or sell.'};
+  const side=['buy','purchase','add'].includes(sideM[1])?'Buy':'Sell';
+  t=t.replace(sideM[0],' ');
+  // ISIN first, so it is never read as a client code or a number
+  let isin='';const iM=t.match(ISIN_RE);
+  if(iM){const cand=iM[0].toUpperCase();if((cand.match(/\d/g)||[]).length>=4){isin=cand;t=t.replace(iM[0],' ')}}
+  t=t.replace(/[()\[\]{}:;]/g,' ');
+  // clients
+  let ex=[];const exM=t.match(/\b(?:except|excluding|exclude|other than|but not|leave out|without)\b((?:[\s,]*(?:and\s+)?[a-z]{3,}\d{3,})*)/);
+  if(exM){ex=codesIn(exM[1]);if(!ex.length)return {err:'After "except", give client codes like white00001.'};t=t.replace(exM[0],' ')}
+  const codes=[...new Set(codesIn(t))];t=t.replace(/\b[a-z]{3,}\d{3,}\b/g,' ');
+  // client names
+  const named=[];t=t.replace(/\s+/g,' ');for(const np of book.namePats){if(np.re.test(t)){named.push(np);t=t.replace(np.re,'$1 , ')}}
+  const st=new Set();for(const w of t.split(/[\s,]+/)){const a=ALIAS[w]||(book.strategies.includes(w.toUpperCase())?w.toUpperCase():null);if(a&&book.strategies.includes(a))st.add(a)}
+  for(const w of Object.keys(ALIAS)) t=t.replace(new RegExp('\\b'+w+'\\b','g'),' ');
+  for(const s of book.strategies) t=t.replace(new RegExp('\\b'+s.toLowerCase()+'\\b','g'),' ');
+  const allM=/\bboth\b|\ball (?:clients|accounts)\b|\bevery (?:client|account)\b|\beveryone\b/.test(t);
+  t=t.replace(/\bboth\b|\ball (?:clients|accounts)\b|\bevery (?:client|account)\b|\beveryone\b/g,' ');
+  if(named.length){
+    for(const np of named){
+      let cs=np.codes;if(st.size)cs=cs.filter(k=>st.has(book.clients.get(k).strategy));
+      const nm=book.clients.get(np.codes[0]).name;
+      if(!cs.length) return {err:`${nm} has no ${[...st].join('/')} account. Accounts: ${np.codes.join(', ')}.`};
+      if(cs.length>1) return {err:`${nm} has more than one account (${cs.join(', ')}). Add white or wsavf, or use the client code.`};
+      codes.push(cs[0]);
+    }
+  }
+  const uc=[...new Set(codes)];
+  const unknown=uc.concat(ex).filter(k=>!book.clients.has(k));
+  if(unknown.length) return {err:`Client code${unknown.length>1?'s':''} ${unknown.join(', ')} ${unknown.length>1?'are':'is'} not in today's file.`};
+  let scope=uc.length?{codes:uc}:st.size?{strategies:[...st]}:allM?{all:true}:null;
+  if(!scope) return {err:'Say which clients: white, wsavf, both, client codes like white00012, or client names like kiran patni.'};
+  // rate (a number not followed by %)
+  let lot=0;const lM=t.match(/\blots?\s*(?:size\s*)?(?:of\s*)?(\d+)\b/);
+  if(lM){lot=Number(lM[1]);t=t.replace(lM[0],' ');if(!(lot>=1))return {err:'Lot size must be at least 1.'}}
+  let rate=NaN;const rM=t.match(/(?:@|\bat\b|\brate\b|\bprice\b|\bcmp\b)\s*(?:of\s*)?(?:rs\.?\s*)?(\d+(?:\.\d+)?)(?!\s*%)(?![\d.])/);
+  if(rM){rate=Number(rM[1]);t=t.replace(rM[0],' ')}
+  // size
+  let size=null,value=null,m,bareBuyPct=false,qtyNote='';
+  if((m=t.match(/\bkeep\b\s*(?:rs\.?\s*)?(\d+(?:\.\d+)?)\s*(lakhs?|lacs?|crore|cr|k|l)?\b\s*(%)?/))){size=m[3]?'keepPct':'keepAmt';value=Number(m[1])*(m[3]?1:mult(m[2]));t=t.replace(m[0],' ')}
+  else if((m=t.match(/\b(?:to|upto|up to|target|till)\s*(\d+(?:\.\d+)?)\s*%/))){size='toWeight';value=Number(m[1]);t=t.replace(m[0],' ')}
+  else if((m=t.match(/(\d+(?:\.\d+)?)\s*%\s*(?:of\s*)?(?:the\s*)?(?:nav|portfolio|aum)\b/))){size='pctNav';value=Number(m[1]);t=t.replace(m[0],' ')}
+  else if((m=t.match(/(\d+(?:\.\d+)?)\s*%/))){size=side==='Buy'?'pctNav':'pctQty';value=Number(m[1]);t=t.replace(m[0],' ');if(side==='Buy')bareBuyPct=true}
+  else if((m=t.match(/(\d+(?:\.\d+)?)\s*(?:qty|quantity|shares?|units|nos)\b/))||(m=t.match(/\b(?:qty|quantity)\s*(?:of\s*)?(\d+(?:\.\d+)?)(?![\d.])/))){size='qty';value=Math.floor(Number(m[1]));if(value!==Number(m[1]))qtyNote=`Quantity ${m[1]} rounded down to ${value} (whole shares only)`;if(value<1)return {err:'Quantity must be at least 1 share.'};t=t.replace(m[0],' ')}
+  else if((m=t.match(/(?:\brs\.?|\binr\b|\bworth\b|\bamount\b|\bvalue\b)\s*(?:of\s*)?(?:rs\.?\s*)?(\d+(?:\.\d+)?)\s*(lakhs?|lacs?|crore|cr|k|l)?\b/))||(m=t.match(/(\d+(?:\.\d+)?)\s*(lakhs?|lacs?|crore|cr)\b/))){size='amount';value=Number(m[1])*mult(m[2]);t=t.replace(m[0],' ')}
+  else if(side==='Buy'&&/\b(?:remaining|balance|available|excess|surplus|spare|idle|all) cash\b/.test(t)){size='keepAmt';value=0}
+  else if(side==='Sell'&&(sideM[1]==='exit'||/\b(?:all|entire|full|complete|whole)\b/.test(t))){size='all'}
+  if(!size) return {err:side==='Buy'?'Say how much: 2.5% of nav, 500 qty, rs 5 lakh, to 3%, or keep 50000.':'Say how much: all, 50%, 500 qty, 5% of nav, or to 2%.'};
+  if(!(value==null||value>=0)) return {err:'The size must be a positive number.'};
+  if(size==='pctQty'&&value>100) return {err:'Cannot sell more than 100% of the holding.'};
+  if(size==='pctNav'&&value>100) return {err:'% of NAV above 100 looks wrong.'};
+  if(!isin&&/(^|\s)\d+(\.\d+)?(?=\s|$)/.test(t)) return {err:'There is a number I could not place. Write the rate as "@ 610" and the size as "2.5% of nav", "500 qty" or "rs 5 lakh".'};
+  // stock
+  const tok=words(t).filter(w=>!CMD.has(w)&&!FILLER.has(w)&&w.length>1);
+  const nameWords=words(t).filter(w=>!CMD.has(w)||FILLER.has(w)).filter(w=>!['of','and','the','a','an'].includes(w)||false);
+  const held=[...book.scrips.values()];
+  let scrip=null;const flags=[];
+  if(isin){
+    const h=held.find(s=>s.isin===isin);
+    if(h) scrip={key:h.key,name:h.name,isin,src:'holding',price:h.price};
+    else scrip={key:isin,name:titleName(nameWords)||isin,isin,src:'new',price:NaN};
+  }else{
+    if(!tok.length) return {err:'No stock named.'};
+    const p=pick(tok,held);
+    if(p.item){scrip={key:p.item.key,name:p.item.name,isin:p.item.isin,src:'holding',price:p.item.price};if(p.also)flags.push('Also matches '+p.also.join(', ')+': add the ISIN if you meant one of those')}
+    else if(p.ambiguous) return {err:`"${tok.join(' ')}" matches more than one holding: ${p.ambiguous.map(s=>s.name).join(' / ')}. Use more of the name or add the ISIN.`};
+    else if(side==='Sell'){const n=nearest(tok,held);return {err:`No client holds "${tok.join(' ')}", so it cannot be sold.`+(n?` Did you mean ${n.name}?`:'')}}
+    if(!scrip){
+      const n=nearest(tok,held);
+      return {err:`No client holds "${tok.join(' ')}".`+(n?` Did you mean ${n.name}?`:'')+` For a new stock give its ISIN and rate, e.g. "buy ${tok.join(' ')} INE863B01029 1 qty white00001 @ 610".`};
+    }
+  }
+  if(side==='Sell'&&scrip.src!=='holding') return {err:`No client holds ${scrip.name}${scrip.isin?' ('+scrip.isin+')':''}, so it cannot be sold.`};
+  if(side==='Sell'&&size==='keepAmt'||side==='Sell'&&size==='keepPct') return {err:'"keep" works with buys only.'};
+  let rateSrc='typed';
+  if(!(rate>0)){
+    if(scrip.price>0){rate=scrip.price;rateSrc='file'}
+    else return {err:scrip.src==='holding'?`The file has no price for ${scrip.name}. Add the rate, e.g. "@ 610".`:`Add the rate for ${scrip.name}, e.g. "@ 610". No client holds it, so the file has no price for it.`};
+  }
+  if(rateSrc==='typed'&&scrip.price>0){const dv=(rate-scrip.price)/scrip.price;if(Math.abs(dv)>0.15)flags.push(`Rate ${rs(rate)} is ${Math.round(Math.abs(dv)*100)}% ${dv>0?'above':'below'} the file's closing price of ${rs(scrip.price)}: check it`)}
+  if(bareBuyPct) flags.push(`Read "${value}%" as ${value}% of NAV`);
+  if(qtyNote) flags.push(qtyNote);
+  if(lot&&size==='qty'&&value%lot) flags.push(`${inr(value)} qty is not a multiple of the lot of ${inr(lot)}: rounds down to ${inr(Math.floor(value/lot)*lot)}`);
+  return {o:{id:seq++,side,size,value,rate,rateSrc,lot,lotTyped:!!lM,scrip:{key:scrip.key,name:scrip.name,isin:scrip.isin,src:scrip.src},scope,exclude:ex,flags}};
+}
+function titleName(ws){
+  return ws.filter(w=>!/^\d+(\.\d+)?$/.test(w)&&w.length>0).map(w=>w==='ltd'?'Ltd':w==='&'?'&':w.length<=3&&!/[aeiou]/.test(w)?w.toUpperCase():w[0].toUpperCase()+w.slice(1)).join(' ');
+}
+function toText(o){
+  const v=o.value;
+  const sz={all:'all',pctQty:v+'%',qty:v+' qty',pctNav:v+'% of nav',toWeight:'to '+v+'%',amount:'rs '+v,keepAmt:'keep '+v,keepPct:'keep '+v+'%'}[o.size];
+  const sc=o.scope.codes?o.scope.codes.join(', ').toLowerCase():o.scope.all?'both':o.scope.strategies.join(' ').toLowerCase();
+  return `${o.side.toLowerCase()} ${o.scrip.name}${o.scrip.isin?' '+o.scrip.isin:''} ${sz} ${sc}${o.exclude.length?' except '+o.exclude.join(', ').toLowerCase():''}${o.lotTyped?' lot '+o.lot:''}${o.rateSrc==='typed'?' @ '+o.rate:''}`;
+}
+function sizeText(o){
+  const v=o.value;
+  return {all:'all quantity held',pctQty:`${v}% of quantity held`,qty:`${inr(v)} qty`,pctNav:`${v}% of NAV`,toWeight:(o.side==='Buy'?'top up to ':'reduce to ')+v+'% of NAV',amount:`${rs(v)} per client`,keepAmt:v?`all cash above ${rs(v)}`:'all available cash',keepPct:`all cash above ${v}% of NAV`}[o.size]+(o.lot>1?` · lots of ${inr(o.lot)}`:'');
+}
+function scopeText(o){const s=o.scope.codes?(o.scope.codes.length<=3?o.scope.codes.map(k=>book&&book.clients.has(k)?book.clients.get(k).name+' ('+k+')':k).join(', '):o.scope.codes.join(', ')):o.scope.all?'All clients':o.scope.strategies.join(' + ')+' clients';return s+(o.exclude.length?', except '+o.exclude.join(', '):'')}
+
+/* ================= allocation engine ================= */
+function getSettings(){
+  const sv=id=>num($(id).value);
+  return{lot:Math.max(1,Math.floor(sv('s-lot'))||1),floor:Math.max(0,sv('s-floor')||0),floorPct:Math.max(0,sv('s-floorpct')||0),short:settings.short,proceeds:settings.proceeds,date:$('s-date').value.trim()};
+}
+const isKeep=o=>o.size==='keepAmt'||o.size==='keepPct';
+function inScope(o,c){
+  if(o.exclude.includes(c.code)) return false;
+  if(o.scope.codes) return o.scope.codes.includes(c.code);
+  return o.scope.all||o.scope.strategies.includes(c.strategy);
+}
+function allocate(S){
+  const st=new Map();
+  for(const k of book.order){const c=book.clients.get(k);st.set(k,{cash:c.cash,hold:new Map(c.hold),buy:0,sell:0})}
+  const run=[...orders.filter(o=>o.side==='Sell'),...orders.filter(o=>o.side==='Buy'&&!isKeep(o)),...orders.filter(o=>o.side==='Buy'&&isKeep(o))];
+  const trades=[],skips=[],sum=new Map();
+  let L=S.lot;const lotDown=q=>Math.floor(q/L)*L;
+  for(const o of run){
+    L=o.lot||S.lot;
+    const r={trades:0,value:0,problems:0,info:0,notHeld:0,inScope:0};sum.set(o.id,r);
+    const skip=(c,why,info)=>{skips.push({c,o,why,info});info?r.info++:r.problems++};
+    for(const k of book.order){
+      const c=book.clients.get(k);if(!inScope(o,c)) continue;r.inScope++;
+      const s=st.get(k),held=s.hold.get(o.scrip.key)||0,rate=o.rate,nav=c.nav;
+      let qty=0,status='ok',note='';
+      if(['pctNav','toWeight','keepPct'].includes(o.size)&&!(nav>0)){skip(c,'No NAV for this client in the file');continue}
+      if(o.side==='Sell'){
+        if(held<=0){r.notHeld++;continue}
+        if(o.size==='all') qty=held;
+        else{
+          if(o.size==='pctQty') qty=Math.floor(held*o.value/100);
+          else if(o.size==='qty') qty=o.value;
+          else if(o.size==='pctNav') qty=Math.floor(nav*o.value/100/rate);
+          else if(o.size==='amount') qty=Math.floor(o.value/rate);
+          else if(o.size==='toWeight') qty=Math.floor((held*rate-nav*o.value/100)/rate);
+          qty=lotDown(Math.max(0,qty));
+          if(qty>held){note=`Holds only ${inr(held)}; asked ${inr(qty)}`;qty=held;status='warn'}
+        }
+        if(qty<=0){skip(c,o.size==='toWeight'?'Already at or below the target weight':'Quantity rounds down to zero',true);continue}
+        const amt=qty*rate,before=s.cash;s.hold.set(o.scrip.key,held-qty);s.sell+=amt;if(S.proceeds)s.cash+=amt;
+        trades.push({c,o,qty,rate,amt,status,note,cashBefore:before,cashAfter:s.cash,heldBefore:held,heldAfter:held-qty});
+      }else{
+        if(!c.hasCash){skip(c,'No cash balance for this client in the file');continue}
+        const fl=Math.max(S.floor,nav>0?nav*S.floorPct/100:0);
+        let keep=fl;
+        if(o.size==='keepAmt') keep=Math.max(fl,o.value);
+        if(o.size==='keepPct') keep=Math.max(fl,nav*o.value/100);
+        const avail=s.cash-keep;
+        if(o.size==='pctNav') qty=Math.floor(nav*o.value/100/rate);
+        else if(o.size==='qty') qty=o.value;
+        else if(o.size==='amount') qty=Math.floor(o.value/rate);
+        else if(o.size==='toWeight') qty=Math.floor((nav*o.value/100-held*rate)/rate);
+        else qty=Math.floor(avail/rate);
+        qty=lotDown(Math.max(0,qty));
+        if(qty<=0){skip(c,o.size==='toWeight'?'Already at or above the target weight':isKeep(o)?`Nothing to deploy: cash ${rs(Math.round(s.cash))}, must keep ${rs(Math.round(keep))}`:'Quantity rounds down to zero',true);continue}
+        if(qty*rate>avail+1e-6){
+          const fit=lotDown(Math.max(0,Math.floor(avail/rate)));
+          const why=`Not enough cash: needs ${rs(Math.round(qty*rate))}, usable ${rs(Math.max(0,Math.round(avail)))}`;
+          if(S.short==='skip'||fit<=0){skip(c,why);continue}
+          note=`Cut from ${inr(qty)} (cash)`;qty=fit;status='warn';
+        }
+        const amt=qty*rate,before=s.cash;s.cash-=amt;s.buy+=amt;s.hold.set(o.scrip.key,held+qty);
+        trades.push({c,o,qty,rate,amt,status,note,cashBefore:before,cashAfter:s.cash,heldBefore:held,heldAfter:held+qty});
+      }
+      r.trades++;r.value+=trades[trades.length-1].amt;
+    }
+    if(o.scope.codes) for(const k of o.scope.codes) if(!book.clients.has(k)) skip({code:k,name:'(not in file)'},'Client code not found in the file');
+  }
+  // invariants: never sell more than held, never spend more than cash
+  for(const [k,s] of st){for(const q of s.hold.values()) if(q< -1e-9) throw new Error('Internal check failed: oversold '+k);if(s.cash< -1e-6) throw new Error('Internal check failed: cash below zero '+k)}
+  return {S,trades,skips,sum,st};
+}
+
+/* ================= UI: loading ================= */
+function setMsg(id,t,cls){const m=$(id);m.textContent=t;m.className='msg '+(cls||'')}
+function loadFile(f){
+  if(!f) return;const rd=new FileReader();
+  rd.onload=()=>{try{book=parseBook(new Uint8Array(rd.result),f.name);setMsg('loadmsg','','');afterLoad()}catch(e){setMsg('loadmsg',e.message||String(e),'err')}$('file').value=''};
+  rd.readAsArrayBuffer(f);
+}
+$('file').addEventListener('change',e=>loadFile(e.target.files[0]));
+const dz=$('drop');
+['dragover','dragenter'].forEach(t=>document.addEventListener(t,e=>{e.preventDefault();dz.classList.add('on')}));
+['dragleave','drop'].forEach(t=>document.addEventListener(t,e=>{e.preventDefault();dz.classList.remove('on')}));
+document.addEventListener('drop',e=>{const f=e.dataTransfer.files[0];if(f)loadFile(f)});
+function afterLoad(){
+  const cl=book.order.map(k=>book.clients.get(k));
+  const per=book.strategies.map(s=>s+' '+cl.filter(c=>c.strategy===s).length).join(' · ');
+  const nav=cl.reduce((a,c)=>a+(isNaN(c.nav)?0:c.nav),0),cash=cl.reduce((a,c)=>a+c.cash,0);
+  $('readout').innerHTML=[[book.date||'—','Holding date'],[per,'Clients'],[cr(nav),'Total NAV'],[cr(cash),'Total cash'],[book.fileName,'File']].map(([b,s])=>`<div><b title="${esc(b)}" style="${s==='File'?'overflow:hidden;text-overflow:ellipsis;white-space:nowrap':''}">${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
+  const noCash=cl.filter(c=>!c.hasCash).map(c=>c.code),noNav=cl.filter(c=>isNaN(c.nav)).map(c=>c.code);
+  const w=[];if(noCash.length)w.push('No cash row for '+noCash.join(', ')+': buys for them will be skipped.');if(noNav.length)w.push('No NAV for '+noNav.join(', ')+'.');
+  setMsg('loadmsg',w.join('\n'),w.length?'err':'');
+  $('addcmd').disabled=false;
+  reparseAll();
+}
+function reparseAll(){
+  if(!book) return render();
+  const bad=[];const old=orders;orders=[];
+  for(const o of old){const r=parseLine(toText(o));if(r.o){r.o.id=o.id;if(o.nameEdited&&r.o.scrip.isin===o.scrip.isin){r.o.scrip.name=o.scrip.name;r.o.nameEdited=true}orders.push(r.o)}else bad.push(toText(o))}
+  if(bad.length){$('cmd').value=(bad.join('\n')+'\n'+$('cmd').value).trim();setMsg('cmdmsg',`${bad.length} order${bad.length>1?'s':''} no longer fit the new file and went back to the box.`,'err')}
+  render();
+}
+
+/* ================= UI: commands ================= */
+const EXAMPLES=['buy premier explosives INE863B01029 1 qty white00001 @ 610','buy axis bank 2.5% of nav white @ 1180','sell 50% ajmera kiran patni, white00018','buy happy forgings INE330T01021 5% of nav white @ 1050','sell 50% ajmera white','sell dsp 5% of nav white @ 1160','buy dsp keep 2.5% white @ 1160','buy dsp keep 50000 wsavf @ 1160','sell all hdfc bank both','sell 50% ajmera white00012, white00018','buy dmart 2.5% of nav white00030, white00031 @ 4200','buy axis bank to 3% white except white00001 @ 1180','buy sbi rs 2 lakh wsavf','buy happy forgings INE330T01021 2.5% of nav white lot 1200 @ 1050','sell goldiam 1000 qty wsavf @ 285'];
+$('examples').innerHTML=EXAMPLES.map(e=>`<button type="button">${esc(e)}</button>`).join('');
+$('examples').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const a=$('cmd');a.value=(a.value.trim()?a.value.trim()+'\n':'')+b.textContent;a.focus()});
+function addCommands(){
+  if(!book) return;
+  const lines=$('cmd').value.split('\n').map(s=>s.trim()).filter(Boolean);
+  if(!lines.length) return;
+  const bad=[];let n=0;
+  for(const l of lines){let r;try{r=parseLine(l)}catch(e){r={err:'Could not read this line.'}}if(r.err)bad.push([l,r.err]);else{orders.push(r.o);n++}}
+  $('cmd').value=bad.map(b=>b[0]).join('\n');
+  $('cmderrs').innerHTML=bad.map(([l,e])=>`<li><code>${esc(l)}</code><br>${esc(e)}</li>`).join('');
+  setMsg('cmdmsg',n?`Added ${n} order${n>1?'s':''}.`+(bad.length?` ${bad.length} line${bad.length>1?'s':''} left in the box to fix.`:''):'', 'ok');
+  render();
+}
+$('addcmd').addEventListener('click',addCommands);
+$('cmd').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();addCommands()}});
+$('clearcmd').addEventListener('click',()=>{$('cmd').value='';$('cmderrs').innerHTML='';setMsg('cmdmsg','','')});
+$('clearq').addEventListener('click',()=>{orders=[];filter='all';render()});
+
+/* ================= UI: order cards ================= */
+$('orders').addEventListener('click',e=>{
+  const b=e.target.closest('[data-act]');if(!b) return;
+  const id=Number(b.dataset.id),i=orders.findIndex(o=>o.id===id);if(i<0) return;
+  const act=b.dataset.act;
+  if(act==='rm'){orders.splice(i,1);if(filter===id)filter='all'}
+  else if(act==='up'&&i>0){[orders[i-1],orders[i]]=[orders[i],orders[i-1]]}
+  else if(act==='down'&&i<orders.length-1){[orders[i+1],orders[i]]=[orders[i],orders[i+1]]}
+  else if(act==='edit'){const a=$('cmd');a.value=(a.value.trim()?a.value.trim()+'\n':'')+toText(orders[i]);orders.splice(i,1);a.focus()}
+  render();
+});
+$('orders').addEventListener('change',e=>{
+  const f=e.target.closest('[data-f]');if(!f) return;
+  const o=orders.find(x=>x.id===Number(f.dataset.id));if(!o) return;
+  const v=f.value.trim();
+  if(f.dataset.f==='rate'){const r=num(v);if(r>0){o.rate=r;o.rateSrc='typed'}else f.value=o.rate}
+  if(f.dataset.f==='name'&&v){o.scrip.name=v;o.nameEdited=true;if(o.scrip.src==='new'&&!o.scrip.isin)o.scrip.key='NEW:'+v.toLowerCase()}
+  if(f.dataset.f==='isin'){
+    const I=v.toUpperCase();
+    if(!I&&o.scrip.src==='new'){o.scrip.isin='';o.scrip.key='NEW:'+o.scrip.name.toLowerCase()}
+    else if(validIsin(I)){
+      const h=[...book.scrips.values()].find(s=>s.isin===I);
+      if(h){o.scrip={key:h.key,name:h.name,isin:I,src:'holding'}}
+      else if(o.side==='Sell'){f.value=o.scrip.isin;setMsg('cmdmsg','That ISIN is not in anyone\'s holdings, so the sell stays on '+o.scrip.name+'.','err');return}
+      else{o.scrip={key:I,name:o.scrip.name,isin:I,src:'new'}}
+    }else{f.value=o.scrip.isin;setMsg('cmdmsg','An ISIN is 12 characters, like INE863B01029.','err');return}
+  }
+  render();
+});
+function orderCard(o,i){
+  const r=lastRun&&lastRun.sum.get(o.id)||{trades:0,value:0,problems:0,info:0,notHeld:0,inScope:0};
+  const res=`${r.trades} trade${r.trades===1?'':'s'} · ${rs(Math.round(r.value))}`+(r.problems?` · ${r.problems} problem${r.problems>1?'s':''}`:'')+(r.info?` · ${r.info} nothing to do`:'')+(o.side==='Sell'&&r.notHeld?` · ${r.notHeld} don't hold it`:'');
+  const fl=[...o.flags];
+  if(o.scrip.src==='new') fl.unshift('New stock (not in holdings): check the name'+(o.scrip.isin?'':' and add the ISIN'));
+  if(o.rateSrc==='file') fl.push('Rate is the file\'s closing price');
+  if(r.inScope===0) fl.push('No client matches these clients');
+  else if(o.side==='Sell'&&r.trades===0&&r.notHeld===r.inScope) fl.push('None of these clients hold it');
+  const lbl=`${o.side} ${o.scrip.name}`;
+  return `<li class="ord"><div class="ord-h"><span class="side ${o.side}">${o.side.toUpperCase()}</span><div>
+    <div class="o-name">${esc(o.scrip.name)}</div>
+    <div class="o-s">${esc(sizeText(o))} · ${esc(scopeText(o))}</div>
+    <div class="o-r">${esc(res)}</div>
+    ${fl.map(f=>`<div class="o-f${/No client|None of/.test(f)?' bad':''}">${esc(f)}</div>`).join('')}
+    </div><div class="o-btns"><button class="ic" data-act="up" data-id="${o.id}" aria-label="Move ${esc(lbl)} up" ${i===0?'disabled':''}>↑</button><button class="ic" data-act="down" data-id="${o.id}" aria-label="Move ${esc(lbl)} down" ${i===orders.length-1?'disabled':''}>↓</button><button class="ic" data-act="edit" data-id="${o.id}" aria-label="Edit ${esc(lbl)}" title="Edit: back to the box">✎</button><button class="ic" data-act="rm" data-id="${o.id}" aria-label="Remove ${esc(lbl)}" title="Remove">×</button></div></div>
+    <div class="o-fields">
+      <label>Name in trade file<input data-f="name" data-id="${o.id}" value="${esc(o.scrip.name)}" ${o.scrip.src==='holding'?'readonly':''} id="n${o.id}"></label>
+      <label>ISIN<input data-f="isin" data-id="${o.id}" value="${esc(o.scrip.isin)}" placeholder="add ISIN" ${o.side==='Sell'?'readonly':''} id="i${o.id}" style="${!o.scrip.isin?'border-color:var(--acc)':''}"></label>
+      <label>Rate ₹<input data-f="rate" data-id="${o.id}" value="${esc(o.rate)}" inputmode="decimal" id="r${o.id}"></label>
+    </div></li>`;
+}
+
+/* ================= UI: settings ================= */
+function segBind(id,key,map){$(id).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;settings[key]=map(b.dataset.v);for(const x of $(id).children)x.setAttribute('aria-pressed',String(x===b));saveSettings();render()})}
+segBind('s-short','short',v=>v);segBind('s-proceeds','proceeds',v=>v==='yes');
+function saveSettings(){store.set('tad-settings',JSON.stringify({lot:$('s-lot').value,floor:$('s-floor').value,floorPct:$('s-floorpct').value,short:settings.short,proceeds:settings.proceeds}))}
+try{const s=JSON.parse(store.get('tad-settings')||'{}');if(s.lot)$('s-lot').value=s.lot;if(s.floor!=null)$('s-floor').value=s.floor;if(s.floorPct!=null)$('s-floorpct').value=s.floorPct;if(s.short)settings.short=s.short;if(s.proceeds)settings.proceeds=true}catch(e){}
+for(const x of $('s-short').children)x.setAttribute('aria-pressed',String(x.dataset.v===settings.short));
+for(const x of $('s-proceeds').children)x.setAttribute('aria-pressed',String((x.dataset.v==='yes')===settings.proceeds));
+const d=new Date();$('s-date').value=String(d.getDate()).padStart(2,'0')+String(d.getMonth()+1).padStart(2,'0')+d.getFullYear();
+['s-date','s-lot','s-floor','s-floorpct'].forEach(k=>$(k).addEventListener('input',()=>{saveSettings();render()}));
+
+/* ================= UI: results ================= */
+function render(){
+  let err='';
+  try{lastRun=book&&orders.length?allocate(getSettings()):null}catch(e){lastRun=null;err=e.message}
+  $('o-title').textContent=orders.length?`Orders (${orders.length})`:'Orders';
+  $('orders').innerHTML=!book?'<li class="empty">Load the appraisal file first.</li>':orders.length?orders.map(orderCard).join(''):'<li class="empty">No orders yet. Type them in the box above.</li>';
+  drawResults(lastRun,err);
+}
+function drawResults(R,err){
+  const tb=$('t-trades').tBodies[0],sk=$('t-skip').tBodies[0],cb=$('t-cash').tBodies[0];
+  $('tsv').hidden=true;setMsg('dlmsg',err,'err');
+  if(!R){tb.innerHTML='';sk.innerHTML='';cb.innerHTML='';$('tiles').innerHTML='';$('chips').innerHTML='';$('dl').disabled=true;$('copy').disabled=true;$('dlrep').disabled=true;$('s-skip').textContent='Not executed';$('r-title').innerHTML='Trade allocation';$('r-hint').textContent=book?'Add orders to see the allocation.':'Load a file and add orders.';return}
+  const buys=R.trades.filter(t=>t.o.side==='Buy'),sells=R.trades.filter(t=>t.o.side==='Sell'),warns=R.trades.filter(t=>t.status==='warn');
+  const probs=R.skips.filter(s=>!s.info),noIsin=R.trades.filter(t=>!t.o.scrip.isin);
+  const sumv=a=>a.reduce((x,t)=>x+t.amt,0);
+  const safe=!probs.length&&!warns.length&&!noIsin.length&&R.trades.length;
+  $('r-title').innerHTML=`${R.trades.length} trade${R.trades.length===1?'':'s'} · <span class="${safe?'v-ok':'v-chk'}">${safe?'Safe to execute':'Check first'}</span>`;
+  const why=[warns.length?`${warns.length} cut to fit`:'',probs.length?`${probs.length} problem${probs.length>1?'s':''}`:'',noIsin.length?`${noIsin.length} without ISIN`:''].filter(Boolean);
+  $('r-hint').textContent=(why.length?why.join(' · ')+' · ':'')+`date ${R.S.date||'—'} · lots of ${R.S.lot}`+(R.S.floor||R.S.floorPct?` · cash floor ${rs(R.S.floor)}${R.S.floorPct?' / '+R.S.floorPct+'% NAV':''}`:'');
+  $('tiles').innerHTML=[[buys.length,'Buy orders',0],[cr(sumv(buys)),'Buy value',0],[sells.length,'Sell orders',0],[cr(sumv(sells)),'Sell value',0],[warns.length,'Cut to fit',warns.length],[probs.length,'Problems',probs.length]].map(([b,s,h])=>`<div class="${h?'hot':''}"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
+  if(filter!=='all'&&!orders.some(o=>o.id===filter)) filter='all';
+  $('chips').innerHTML=orders.length>1?`<button aria-pressed="${filter==='all'}" data-c="all">All</button>`+orders.map(o=>`<button aria-pressed="${filter===o.id}" data-c="${o.id}">${o.side} ${esc(o.scrip.name.length>22?o.scrip.name.slice(0,21)+'…':o.scrip.name)}</button>`).join(''):'';
+  const show=R.trades.filter(t=>filter==='all'||t.o.id===filter);
+  tb.innerHTML=show.length?show.map(t=>`<tr><td class="cl"><div>${esc(t.c.name)}</div><div class="note mono">${esc(t.c.code)}</div></td><td><span class="sd ${t.o.side}">${t.o.side}</span> ${esc(t.o.scrip.name)}<div class="note mono">${esc(t.o.scrip.isin||'no ISIN')}</div></td><td class="n">${inr(t.qty)}</td><td class="n">${inr(t.rate,2)}</td><td class="n">${inr(t.amt,2)}</td><td class="n">${inr(t.cashAfter)}${t.o.side==='Sell'?`<div class="note">${inr(t.heldAfter)} qty left</div>`:''}</td><td><span class="st">${t.status==='ok'&&t.o.scrip.isin?'✅':'⚠️'}</span>${t.note?`<div class="note w">${esc(t.note)}</div>`:''}${!t.o.scrip.isin?'<div class="note w">No ISIN</div>':''}</td></tr>`).join(''):'<tr><td colspan="7" class="empty">No trades for this order.</td></tr>';
+  const sks=[...probs,...R.skips.filter(s=>s.info)];
+  $('s-skip').textContent=`Not executed (${R.skips.length})`+(probs.length?`, ${probs.length} need a look`:'');
+  $('d-skip').open=probs.length>0;
+  sk.innerHTML=sks.map(s=>`<tr><td class="cl"><div>${esc(s.c.name)}</div><div class="note mono">${esc(s.c.code)}</div></td><td><span class="sd ${s.o.side}">${s.o.side}</span> ${esc(s.o.scrip.name)}</td><td class="note ${s.info?'':'b'}" style="font-size:13px">${s.info?'–':'❌'} ${esc(s.why)}</td></tr>`).join('')||'<tr><td colspan="3" class="empty">Everything was executed.</td></tr>';
+  cb.innerHTML=book.order.filter(k=>{const s=R.st.get(k);return s.buy||s.sell}).map(k=>{const c=book.clients.get(k),s=R.st.get(k),p=c.nav>0?s.cash/c.nav*100:NaN;return `<tr><td class="cl"><div>${esc(c.name)}</div><div class="note mono">${esc(k)}</div></td><td class="n">${inr(c.nav)}</td><td class="n">${inr(c.cash)}</td><td class="n">${inr(s.buy)}</td><td class="n">${inr(s.sell)}</td><td class="n">${inr(s.cash)}</td><td class="n">${isNaN(p)?'—':p.toFixed(2)+'%'}</td></tr>`}).join('');
+  $('dl').disabled=!R.trades.length;$('copy').disabled=!R.trades.length;$('dlrep').disabled=!R.trades.length&&!R.skips.length;
+}
+$('chips').addEventListener('click',e=>{const b=e.target.closest('[data-c]');if(!b)return;filter=b.dataset.c==='all'?'all':Number(b.dataset.c);drawResults(lastRun,'')});
+
+/* ================= export ================= */
+const HEAD=['Date','Client Name','Client Code','Buy / Sell','Scrip Name','ISIN','Quantity','Rate','Amount'];
+const r2=n=>Math.round(n*100)/100;
+const tradeRows=R=>R.trades.map(t=>[R.S.date,t.c.name,t.c.code,t.o.side,t.o.scrip.name,t.o.scrip.isin,t.qty,t.rate,r2(t.amt)]);
+function workbook(R){
+  const wb=XLSX.utils.book_new();
+  const w1=XLSX.utils.aoa_to_sheet([HEAD,...tradeRows(R)]);w1['!cols']=[10,34,13,9,32,15,10,10,14].map(w=>({wch:w}));
+  R.trades.forEach((t,i)=>{w1[XLSX.utils.encode_cell({r:i+1,c:0})]={t:'s',v:R.S.date}});
+  XLSX.utils.book_append_sheet(wb,w1,'Trade Allocation');
+  return wb;
+}
+function reportBook(R){
+  const wb=XLSX.utils.book_new();
+  const chk=[['Client Code','Client Name','Buy / Sell','Scrip Name','ISIN','Quantity','Rate','Amount','Cash Before','Cash After','Cash After % NAV','Holding Before','Holding After','Status','Note'],
+    ...R.trades.map(t=>[t.c.code,t.c.name,t.o.side,t.o.scrip.name,t.o.scrip.isin,t.qty,t.rate,r2(t.amt),r2(t.cashBefore),r2(t.cashAfter),t.c.nav>0?r2(t.cashAfter/t.c.nav*100):'',t.heldBefore,t.heldAfter,t.status==='ok'?(t.o.side==='Buy'?'Sufficient cash':'Within holding'):'Cut to fit',[t.note,t.o.scrip.isin?'':'ISIN missing'].filter(Boolean).join('; ')]),
+    ...R.skips.map(s=>[s.c.code,s.c.name,s.o.side,s.o.scrip.name,s.o.scrip.isin,0,s.o.rate,0,'','','','','',s.info?'Nothing to do':'Not executed',s.why])];
+  const w2=XLSX.utils.aoa_to_sheet(chk);w2['!cols']=[13,34,9,32,15,10,10,14,14,14,10,12,12,15,48].map(w=>({wch:w}));XLSX.utils.book_append_sheet(wb,w2,'Checks');
+  const cash=[['Client Code','Client Name','Strategy','NAV','Cash Before','Buy Value','Sell Value','Cash After','Cash After % NAV'],...book.order.map(k=>{const c=book.clients.get(k),s=R.st.get(k);return[k,c.name,c.strategy,r2(c.nav),r2(c.cash),r2(s.buy),r2(s.sell),r2(s.cash),c.nav>0?r2(s.cash/c.nav*100):'']})];
+  const w3=XLSX.utils.aoa_to_sheet(cash);w3['!cols']=[13,34,9,16,14,14,14,14,10].map(w=>({wch:w}));XLSX.utils.book_append_sheet(wb,w3,'Cash Impact');
+  const ord=[['#','Order as typed','Trades','Value'],...orders.map((o,i)=>{const r=R.sum.get(o.id);return[i+1,toText(o),r?r.trades:0,r?r2(r.value):0]})];
+  const w4=XLSX.utils.aoa_to_sheet(ord);w4['!cols']=[4,80,8,14].map(w=>({wch:w}));XLSX.utils.book_append_sheet(wb,w4,'Orders');
+  return wb;
+}
+let dlNs;
+if(window.claude&&window.claude.use) window.claude.use('downloads').then(x=>{dlNs=x}).catch(()=>{dlNs=null});
+$('dl').addEventListener('click',async()=>{
+  if(!lastRun||!lastRun.trades.length) return;
+  if(!/^\d{8}$/.test(lastRun.S.date)){setMsg('dlmsg','Trade date should be 8 digits, DDMMYYYY.','err');return}
+  await saveBook(workbook(lastRun),`Trade_Allocation_${lastRun.S.date}.xlsx`,true);
+});
+$('dlrep').addEventListener('click',async()=>{
+  if(!lastRun) return;
+  await saveBook(reportBook(lastRun),`Trade_Check_Report_${lastRun.S.date||'file'}.xlsx`,false);
+});
+async function saveBook(wb,fname,isTrade){
+  const out=XLSX.write(wb,{bookType:'xlsx',type:'array'});
+  if(dlNs===undefined&&window.claude&&window.claude.use){try{dlNs=await window.claude.use('downloads')}catch(e){dlNs=null}}
+  if(!dlNs){setMsg('dlmsg','Download is not available in this view. Use Copy table and paste into Excel.','err');return}
+  try{await dlNs.save({filename:fname,data:new Blob([out])});const ni=isTrade?lastRun.trades.filter(t=>!t.o.scrip.isin).length:0;setMsg('dlmsg',`Saved ${fname}.`+(ni?` ${ni} row${ni>1?'s have':' has'} no ISIN: fill it before upload.`:''),ni?'err':'ok')}
+  catch(e){const c=e&&e.code;setMsg('dlmsg',c==='declined'?'Download cancelled.':c==='rate_limited'?'A save prompt is already open. Try again in a moment.':c==='host_unavailable'?'This app cannot save files. Open the page in a browser, or use Copy table.':'Download is not available here. Use Copy table instead.','err')}
+}
+$('copy').addEventListener('click',async()=>{
+  if(!lastRun) return;
+  const txt=[HEAD,...tradeRows(lastRun)].map(r=>r.join('\t')).join('\n');
+  try{await navigator.clipboard.writeText(txt);setMsg('dlmsg',`Copied ${lastRun.trades.length} rows. Paste into Excel.`,'ok')}
+  catch(e){const a=$('tsv');a.hidden=false;a.value=txt;a.select();setMsg('dlmsg','Copy was blocked. The rows are selected below: press Ctrl+C.','err')}
+});
+
+render();
+window.__tad={parse:l=>parseLine(l),get orders(){return orders},get run(){return lastRun}};
+}
+</script>
+
+</body></html>
